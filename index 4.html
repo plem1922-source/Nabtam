@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>นับแต้มสนุกเกอร์</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600&display=swap">
+<style>
+/* layout: คะแนน 2 ฝั่ง > ปุ่มลูก > ฟาวล์ > ย้อน/เริ่มใหม่ (ธีมเดียว: โต๊ะสักหลาด) */
+:root{color-scheme:dark;--bg:#0f5138;--panel:#08291d;--fg:#f6f2e3;--mute:#b9d0c2;--hi:#ffd23f;--foul:#a3202c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px Kanit,sans-serif}
+main{max-width:480px;margin:auto;display:grid;gap:12px;padding-block:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1,h2,p{margin:0;text-align:center}
+h1{font-size:1.5rem}
+h2{font-size:1rem;font-weight:400}
+p{color:var(--mute);font-size:.9rem}
+.g{display:grid;gap:8px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+input,button{font:inherit;color:inherit;border:2px solid #ffffff55;border-radius:10px;background:var(--panel);min-height:48px;width:100%;touch-action:manipulation}
+input{text-align:center;padding:0 8px;margin-bottom:8px}
+button{cursor:pointer;font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--hi);outline-offset:2px}
+[data-p] b{display:block;font-size:4rem;line-height:1.2;font-variant-numeric:tabular-nums}
+[data-p]{padding:8px}
+[aria-pressed=true]{border-color:var(--hi);box-shadow:0 0 0 3px var(--hi)}
+[data-p]::after{content:'แตะเพื่อเลือก'}
+[aria-pressed=true]::after{content:'● กำลังแทง';color:var(--hi)}
+#balls button{border-radius:50%;aspect-ratio:1;line-height:1.2;padding:0}
+#fouls button{background:var(--foul);font-size:1.3rem}
+#err{color:var(--hi)}
+</style>
+</head>
+<body>
+<main>
+  <h1>นับแต้มสนุกเกอร์</h1>
+  <noscript><p style="color:#ffd23f">ต้องเปิด JavaScript ในเบราว์เซอร์ ปุ่มถึงจะทำงาน</p></noscript>
+  <p id="err"></p>
+  <p>1. พิมพ์ชื่อ → 2. แตะช่องคะแนนของคนที่กำลังแทง → 3. กดสีลูกที่ลง หรือกดฟาวล์</p>
+  <div class="g two">
+    <div>
+      <input id="n0" maxlength="20" placeholder="พิมพ์ชื่อคนที่ 1" aria-label="ชื่อผู้เล่นคนที่ 1">
+      <button data-p="0"><b id="s0">0</b></button>
+    </div>
+    <div>
+      <input id="n1" maxlength="20" placeholder="พิมพ์ชื่อคนที่ 2" aria-label="ชื่อผู้เล่นคนที่ 2">
+      <button data-p="1"><b id="s1">0</b></button>
+    </div>
+  </div>
+  <h2 id="who" aria-live="polite"></h2>
+  <p>ลูกลง (บวกแต้ม)</p>
+  <div class="g" id="balls"></div>
+  <p>ฟาวล์ (ลบแต้มคนที่กำลังแทง)</p>
+  <div class="g" id="fouls"></div>
+  <button id="undo"></button>
+  <button id="reset">เริ่มเกมใหม่</button>
+</main>
+<script>onerror = function (m) { document.getElementById('err').textContent = 'เกิดข้อผิดพลาด: ' + m; };</script>
+<script>
+const $ = id => document.getElementById(id);
+const score = (h, p) => h.reduce((sum, [q, v]) => q === p ? sum + v : sum, 0);
+console.assert(score([[0,7],[1,1],[0,-4]], 0) === 3, 'score ผิด');
+
+// s = ชื่อ, คนที่กำลังแทง, ประวัติ [คน, แต้ม]
+let s = {n: ['', ''], t: 0, h: []}, timer;
+try { // ข้อมูลที่เซฟไว้อาจเสีย ตรวจก่อนใช้
+  const d = JSON.parse(localStorage.snooker), who = p => p === 0 || p === 1;
+  if (d.n.length === 2 && d.n.every(x => typeof x === 'string') && who(d.t) &&
+      d.h.every(([p, v]) => who(p) && Number.isInteger(v) && Math.abs(v) <= 7)) s = d;
+} catch (e) {}
+
+const name = p => s.n[p].trim() || `ผู้เล่น ${p + 1}`;
+
+function draw() {
+  for (const p of [0, 1]) {
+    $('s' + p).textContent = score(s.h, p);
+    document.querySelector(`[data-p="${p}"]`).setAttribute('aria-pressed', s.t === p);
+  }
+  $('who').textContent = `กำลังแทง: ${name(s.t)}`;
+  const last = s.h[s.h.length - 1];
+  $('undo').disabled = !last;
+  $('undo').textContent = '↶ ย้อนกลับ' + (last ? ` (${name(last[0])} ${last[1] > 0 ? '+' : ''}${last[1]})` : '');
+  try { localStorage.snooker = JSON.stringify(s); } catch (e) {}
+}
+
+function add(box, label, value, style = '') {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.dataset.v = value;
+  b.style.cssText = style;
+  $(box).append(b);
+}
+[['แดง','#c8102e'], ['เหลือง','#ffd100','#000'], ['เขียว','#00874a'], ['น้ำตาล','#7b4a21'],
+ ['น้ำเงิน','#1457c9'], ['ชมพู','#ff9dbd','#000'], ['ดำ','#0b0b0b']]
+  .forEach(([label, bg, fg = '#fff'], i) => add('balls', `${label} +${i + 1}`, i + 1, `background:${bg};color:${fg}`));
+[4, 5, 6, 7].forEach(n => add('fouls', `-${n}`, -n));
+
+for (const p of [0, 1]) {
+  $('n' + p).value = s.n[p];
+  $('n' + p).oninput = e => { s.n[p] = e.target.value; draw(); };
+}
+
+const disarm = () => { clearTimeout(timer); timer = 0; $('reset').textContent = 'เริ่มเกมใหม่'; };
+
+document.onclick = e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.id === 'reset') { // ต้องกด 2 ครั้ง กันพลาด
+    if (!timer) {
+      b.textContent = 'กดอีกครั้งเพื่อล้างแต้ม';
+      timer = setTimeout(disarm, 3000);
+      return;
+    }
+    s.h = []; s.t = 0;
+  } else if (b.id === 'undo') {
+    const last = s.h.pop();
+    if (last) s.t = last[0];
+  } else if (b.dataset.p) s.t = Number(b.dataset.p);
+  else s.h.push([s.t, Number(b.dataset.v)]);
+  disarm();
+  draw();
+};
+draw();
+</script>
+</body>
+</html>
